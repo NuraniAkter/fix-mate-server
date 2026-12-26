@@ -29,27 +29,38 @@ router.post("/create-checkout-session", verifyToken, verifyCustomer, async (req,
 
   const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/$/, "");
 
-  const session = await stripe.checkout.sessions.create({
-    mode: "payment",
-    payment_method_types: ["card"],
-    customer_email: booking.customerEmail,
-    line_items: [
-      {
-        price_data: {
-          currency: "usd",
-          product_data: { name: `FixMate - ${booking.serviceTitle}` },
-          unit_amount: Math.round(booking.finalAmount * 100),
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      payment_method_types: ["card"],
+      customer_email: booking.customerEmail,
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: { name: `FixMate - ${booking.serviceTitle}` },
+            unit_amount: Math.round(booking.finalAmount * 100),
+          },
+          quantity: 1,
         },
-        quantity: 1,
+      ],
+      success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${clientUrl}/payment/cancel?bookingId=${booking._id}`,
+      metadata: {
+        bookingId: String(booking._id),
+        customerEmail: booking.customerEmail,
       },
-    ],
-    success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${clientUrl}/payment/cancel?bookingId=${booking._id}`,
-    metadata: {
-      bookingId: String(booking._id),
-      customerEmail: booking.customerEmail,
-    },
-  });
+    });
+  } catch (err) {
+    console.error("Stripe checkout session failed:", err.message);
+    if (err.type === "StripeAuthenticationError" || err.statusCode === 401) {
+      return res.status(502).json({
+        message: "Stripe is not configured correctly on the server. Check STRIPE_SECRET_KEY.",
+      });
+    }
+    return res.status(502).json({ message: "Could not start Stripe checkout. Please try again." });
+  }
 
   res.json({ url: session.url, sessionId: session.id });
 });
