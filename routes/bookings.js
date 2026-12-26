@@ -134,13 +134,16 @@ router.patch("/:id/cancel", verifyToken, verifyCustomer, async (req, res) => {
   }
 
   const now = new Date();
-  await bookings.updateOne(
+  const result = await bookings.updateOne(
     { _id, status: "requested" },
     {
       $set: { status: "cancelled", updatedAt: now },
       $push: { statusHistory: historyEntry("cancelled") },
     }
   );
+  if (!result.modifiedCount) {
+    return res.status(409).json({ message: "Booking was updated by someone else, please refresh" });
+  }
   res.json({ ...booking, status: "cancelled", updatedAt: now });
 });
 
