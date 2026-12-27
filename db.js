@@ -6,14 +6,25 @@ const DB_NAME = process.env.DB_NAME || "fixmate";
 
 let db;
 let connected = false;
+let connecting;
 
 export async function connectToMongoDB() {
   if (connected) return db;
-  await client.connect();
-  db = client.db(DB_NAME);
-  connected = true;
-  console.log(`Connected to MongoDB (database: ${DB_NAME})`);
-  return db;
+  // Serverless instances can handle concurrent requests before the first connect finishes.
+  if (!connecting) {
+    connecting = client
+      .connect()
+      .then(() => {
+        db = client.db(DB_NAME);
+        connected = true;
+        console.log(`Connected to MongoDB (database: ${DB_NAME})`);
+        return db;
+      })
+      .finally(() => {
+        connecting = null;
+      });
+  }
+  return connecting;
 }
 
 export function getDb() {

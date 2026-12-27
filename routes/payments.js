@@ -33,7 +33,7 @@ router.post("/create-checkout-session", verifyToken, verifyCustomer, async (req,
   try {
     session = await stripe.checkout.sessions.create({
       mode: "payment",
-      payment_method_types: ["card"],
+      allowed_payment_method_types: ["card"],
       customer_email: booking.customerEmail,
       line_items: [
         {

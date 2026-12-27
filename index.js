@@ -30,11 +30,39 @@ const allowedOrigins = [
 
 app.use(cors({ origin: allowedOrigins }));
 
+let readyPromise;
+
+function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await connectToMongoDB();
+      const { payments } = getCollections();
+      // Guarantees a Stripe Checkout Session can only ever be stored once.
+      await payments.createIndex({ stripeSessionId: 1 }, { unique: true });
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+// Serverless hosts (Vercel) do not run start(), so connect lazily per request.
+async function withDatabase(req, res, next) {
+  try {
+    await ensureReady();
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Stripe needs the raw body for signature verification, so this route is
 // registered before express.json().
 app.post(
   "/api/payments/webhook",
   express.raw({ type: "application/json" }),
+  withDatabase,
   async (req, res) => {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!webhookSecret) {
@@ -74,6 +102,7 @@ app.get("/", (req, res) => {
   res.json({ name: "FixMate API", status: "ok" });
 });
 
+app.use(withDatabase);
 app.use("/api/services", servicesRouter);
 app.use("/api/bookings", bookingsRouter);
 app.use("/api/payments", paymentsRouter);
@@ -92,19 +121,17 @@ app.use((err, req, res, next) => {
 });
 
 async function start() {
-  await connectToMongoDB();
-  const { payments } = getCollections();
-  // Guarantees a Stripe Checkout Session can only ever be stored once.
-  await payments.createIndex({ stripeSessionId: 1 }, { unique: true });
-
+  await ensureReady();
   app.listen(port, () => {
     console.log(`FixMate API listening on port ${port}`);
   });
 }
 
-start().catch((err) => {
-  console.error("Failed to start FixMate API:", err);
-  process.exit(1);
-});
+if (process.env.VERCEL !== "1") {
+  start().catch((err) => {
+    console.error("Failed to start FixMate API:", err);
+    process.exit(1);
+  });
+}
 
 export default app;
